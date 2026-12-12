@@ -136,7 +136,7 @@ int main(int argc, char **argv)
         fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
 
         while(fgets(buf, sizeof(buf), stdin)) {
-            input = (char*)realloc(input, index + strlen(buf));
+            input = (char*)realloc(input, index + strlen(buf) + 1);
             if (!input) {
                 printf("Failed to allocate memory.");
                 return 1;
@@ -144,6 +144,7 @@ int main(int argc, char **argv)
 
             memcpy(&input[index], buf, strlen(buf));
             index += strlen(buf);
+            input[index] = '\0';
         }
 
         fcntl(STDIN_FILENO, F_SETFL, flags);
