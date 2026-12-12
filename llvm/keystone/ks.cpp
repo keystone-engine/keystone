@@ -568,7 +568,7 @@ ks_err ks_option(ks_engine *ks, ks_opt_type type, size_t value)
                     ks->MAI->setRadix(16);
                 case KS_OPT_SYNTAX_NASM:
                 case KS_OPT_SYNTAX_INTEL:
-                    ks->syntax = (ks_opt_value)value;
+                    ks->syntax = (ks_opt_value)(value & ~KS_OPT_SYNTAX_RADIX16);
                     ks->MAI->setAssemblerDialect(1);
                     break;
                 case KS_OPT_SYNTAX_GAS | KS_OPT_SYNTAX_RADIX16:
@@ -576,7 +576,7 @@ ks_err ks_option(ks_engine *ks, ks_opt_type type, size_t value)
                     ks->MAI->setRadix(16);
                 case KS_OPT_SYNTAX_GAS:
                 case KS_OPT_SYNTAX_ATT:
-                    ks->syntax = (ks_opt_value)value;
+                    ks->syntax = (ks_opt_value)(value & ~KS_OPT_SYNTAX_RADIX16);
                     ks->MAI->setAssemblerDialect(0);
                     break;
             }
@@ -619,12 +619,18 @@ int ks_asm(ks_engine *ks,
         unsigned short opcode = EVM_opcode(assembly);
         if (opcode == (unsigned short)-1) {
             // invalid instruction
+            ks->errnum = KS_ERR_ASM_MNEMONICFAIL;
             return -1;
         }
 
+        encoding = (unsigned char *)malloc(1);
+        if (!encoding) {
+            ks->errnum = KS_ERR_NOMEM;
+            return -1;
+        }
+        ks->errnum = KS_ERR_OK;
         *insn_size = 1;
         *stat_count = 1;
-        encoding = (unsigned char *)malloc(*insn_size);
         encoding[0] = opcode;
         *insn = encoding;
         return 0;
@@ -683,12 +689,16 @@ int ks_asm(ks_engine *ks,
     Parser->setTargetParser(*TAP);
 
     // TODO: optimize this to avoid setting up NASM every time we call ks_asm()
+    // MAI is shared by every ks_asm() call on this engine: restore the comment
+    // string afterwards so NASM's ";" does not leak into later Intel/AT&T calls.
+    const char *saved_comment = ks->MAI->getCommentString();
     if (ks->arch == KS_ARCH_X86 && ks->syntax == KS_OPT_SYNTAX_NASM) {
         Parser->initializeDirectiveKindMap(KS_OPT_SYNTAX_NASM);
         ks->MAI->setCommentString(";");
     }
 
     *stat_count = Parser->Run(false, address);
+    ks->MAI->setCommentString(saved_comment);
 
     // PPC counts empty statement
     if (ks->arch == KS_ARCH_PPC)
